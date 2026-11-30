@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, Path
 
 from core.access import allow
 from core.db import transaction
-from domain import passages, reconciliation, runs, sorting, witnesses
-from domain.contracts import Code, RunEntry, ScanReading, Witness
+from domain import groups, passages, reconciliation, runs, sorting, witnesses
+from domain.contracts import Code, ReadingGroupConfirmation, ReadingGroupWithdrawal, RunEntry, ScanReading, Witness
 
 router = APIRouter(prefix="/feeder-runs", tags=["Intake and restamping"])
 
@@ -49,6 +49,37 @@ def restamp(code: Code, body: Witness, feed_index: int = Path(ge=1, le=200), use
 def view_balance(code: Code, _user=Depends(allow())):
     with transaction() as conn:
         return reconciliation.balance(conn, runs.find(conn, code))
+
+
+@router.get("/{code}/ledger")
+def view_ledger(code: Code, _user=Depends(allow())):
+    with transaction() as conn:
+        return groups.ledger(conn, code)
+
+
+@router.post("/{code}/reading-groups", status_code=201)
+def confirm_group(code: Code, body: ReadingGroupConfirmation, user=Depends(allow("admin"))):
+    with transaction() as conn:
+        return groups.confirm(conn, code, body.feed_indices, user["id"])
+
+
+@router.get("/{code}/reading-groups/{group_id}")
+def group_detail(code: Code, group_id: int = Path(ge=1), _user=Depends(allow())):
+    with transaction() as conn:
+        return groups.detail(conn, code, group_id)
+
+
+@router.put("/{code}/reading-groups/{group_id}/restamp")
+def restamp_group(code: Code, body: Witness, group_id: int = Path(ge=1), user=Depends(allow("admin"))):
+    with transaction() as conn:
+        return groups.restamp(conn, code, group_id, body.stub_serials, user["id"])
+
+
+@router.post("/{code}/reading-groups/{group_id}/withdraw")
+def withdraw_group(code: Code, body: ReadingGroupWithdrawal, group_id: int = Path(ge=1),
+                   user=Depends(allow("admin"))):
+    with transaction() as conn:
+        return groups.withdraw(conn, code, group_id, body.request_key, user["id"])
 
 
 @router.post("/{code}/release")

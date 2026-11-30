@@ -51,3 +51,25 @@ class Witness(BaseModel):
         if len(set(self.stub_serials)) != len(self.stub_serials):
             raise ValueError("Repeated serial within the same passage")
         return self
+
+
+FeedIndex = Annotated[int, Field(ge=1, le=200)]
+RequestKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class ReadingGroupConfirmation(BaseModel):
+    """Supervisor confirmation that the listed passages are one stack read again."""
+
+    feed_indices: Annotated[list[FeedIndex], Field(min_length=2, max_length=200)]
+
+    @model_validator(mode="after")
+    def unique_indices(self):
+        if len(set(self.feed_indices)) != len(self.feed_indices):
+            raise ValueError("A passage can only be confirmed once per group")
+        return self
+
+
+class ReadingGroupWithdrawal(BaseModel):
+    """Optional idempotency key makes a retried withdrawal a replay, not a second split."""
+
+    request_key: RequestKey | None = None

@@ -29,6 +29,17 @@ docker compose exec -T backend python -m scripts.seed_demo
 6. 08:40 核对 `/feeder-runs/RUN-A/balance`，重号、缺号和未复标均清零后执行 `POST /feeder-runs/RUN-A/release`，接受该盒。
 7. 中午换班从同一进给批读取带身份与时间的放行记录。
 
+## 卡纸后重读并组
+
+卡纸复位后同一叠券可能被进给两遍，出现两次过片。只有主管确认“这两次是同一次重读”才会并组；仅仅流水号相同、没有确认的仍按两次读数分开清点。
+
+1. 主管调用 `POST /feeder-runs/RUN-B/reading-groups`，提交 `{"feed_indices":[2,3]}` 建组。同一过片不能同时属于两个有效组。
+2. 组内每次读数照常按模型判断单张/疑张。只要组内有一次判疑，就用 `PUT /feeder-runs/RUN-B/reading-groups/{id}/restamp` 提交整组实点券号；组内其余单张读数不再单独计账。整组实点券号只入账一次，`/balance` 会先看“未复标组”（`unverified_groups`）是否清零。
+3. 组内全部为单张时不需要实点，按组内去重后的扫描序号入账一次。
+4. 撤销确认用 `POST /feeder-runs/RUN-B/reading-groups/{id}/withdraw`，请求体 `{"request_key":"..."}`。撤销后该组及其整组复标作废，原读数恢复逐条清点，疑张重新变为未复标；重复使用同一 `request_key` 重试只返回原撤销，不会二次拆组。不带 `request_key` 再次删除已撤销组也按重放处理。
+5. 交盒与撤销并发：`release` 与 `withdraw` 都锁同一进给批记录。撤销先受理时 `release` 看到拆组后的账并按它验号；`release` 先成功则整盒已封存，后续撤销被拒。
+6. 查账用 `GET /feeder-runs/RUN-B/ledger`：可追到原始读数、每个组（含已撤销组与 `removed_at`）、每次整组复标（含作废的 `voided_at`）与撤销记录。
+
 ## 计算
 
 按纸材只读同版标定片，最多 120 张，每个类别至少 6 张。特征是厚度和透过率。标准化后用收缩协方差的线性判别分析估计双张后验。分数达到 0.20 即进入人工复标。放行要验证每个流水号刚好出现一次，且每次疑片都有复标。程序不对模型给出的双张概率作票数舍入。

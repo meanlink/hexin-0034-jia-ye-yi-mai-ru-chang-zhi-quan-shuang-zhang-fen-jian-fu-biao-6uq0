@@ -1,11 +1,13 @@
 from core.errors import DomainError
-from domain import decks, runs
+from domain import decks, groups, runs
 
 
 def record(conn, code, feed_index, serials, actor):
     run = runs.find(conn, code, lock=True)
     if run["state"] != "scored" or run["submitted_by"] == actor:
         raise DomainError(409, "Restamping requires a different verifier after the optical sort")
+    if groups.active_membership(conn, code, feed_index) is not None:
+        raise DomainError(409, "Passage belongs to a confirmed re-reading group; restamp the group")
     row = conn.execute(
         "SELECT p.leading_serial,c.disposition FROM feeder_passages p JOIN passage_classifications c "
         "USING(run_code,feed_index) WHERE p.run_code=%s AND p.feed_index=%s", (code, feed_index),
